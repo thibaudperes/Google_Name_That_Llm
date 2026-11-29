@@ -1,0 +1,17 @@
+# Données de la compétition (non redistribuables)
+data/
+
+# Fichier de soumission produit par le notebook (prédictions sur le test)
+submission.parquet
+
+# Environnements et caches Python
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+
+# Poids de modèles
+*.pt
+*.safetensors
+
+# macOS
+.DS_Store

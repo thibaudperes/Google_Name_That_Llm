@@ -1,0 +1,107 @@
+{
+  "metrique": "balanced accuracy (validation groupée par prompt)",
+  "resultat_principal": {
+    "modele": "mélange TF-IDF caractères + mots + distilgpt2 LoRA",
+    "poids_lora": 0.25,
+    "balanced_accuracy": 0.3537
+  },
+  "baseline_tfidf_caracteres": 0.2648,
+  "baseline_tfidf_caracteres_mots": 0.3148,
+  "baseline_caracteres_mots_reglages": {
+    "C": 10,
+    "ngram_caracteres": "(2, 5)"
+  },
+  "grille_baseline_caracteres_mots": [
+    {
+      "C": 0.3,
+      "ngram_caracteres": "(2, 4)",
+      "score": 0.2519
+    },
+    {
+      "C": 0.3,
+      "ngram_caracteres": "(2, 5)",
+      "score": 0.263
+    },
+    {
+      "C": 0.3,
+      "ngram_caracteres": "(3, 5)",
+      "score": 0.2704
+    },
+    {
+      "C": 1,
+      "ngram_caracteres": "(2, 4)",
+      "score": 0.2963
+    },
+    {
+      "C": 1,
+      "ngram_caracteres": "(2, 5)",
+      "score": 0.2926
+    },
+    {
+      "C": 1,
+      "ngram_caracteres": "(3, 5)",
+      "score": 0.2926
+    },
+    {
+      "C": 3,
+      "ngram_caracteres": "(2, 4)",
+      "score": 0.3093
+    },
+    {
+      "C": 3,
+      "ngram_caracteres": "(2, 5)",
+      "score": 0.313
+    },
+    {
+      "C": 3,
+      "ngram_caracteres": "(3, 5)",
+      "score": 0.3037
+    },
+    {
+      "C": 10,
+      "ngram_caracteres": "(2, 4)",
+      "score": 0.3074
+    },
+    {
+      "C": 10,
+      "ngram_caracteres": "(2, 5)",
+      "score": 0.3148
+    },
+    {
+      "C": 10,
+      "ngram_caracteres": "(3, 5)",
+      "score": 0.3074
+    }
+  ],
+  "baseline_retenue": "TF-IDF caractères + mots",
+  "lora_distilgpt2": 0.2296,
+  "melange": 0.3537,
+  "poids_lora_melange": 0.25,
+  "melange_par_poids": {
+    "0": 0.3148,
+    "0.25": 0.3537,
+    "0.5": 0.3019,
+    "0.75": 0.2556,
+    "1": 0.2296
+  },
+  "decoupage_au_hasard": {
+    "baseline_retenue": 0.137,
+    "part_predictions_impossibles": 0.8296,
+    "baseline_retenue_modeles_deja_vus_elimines": 0.6667
+  },
+  "reglages": {
+    "model_name": "distilgpt2",
+    "max_len": 256,
+    "n_train_lora": 2159,
+    "n_epochs": 5,
+    "batch_size": 16,
+    "lr": 0.0003,
+    "lora_r": 8,
+    "lora_alpha": 16,
+    "graine": 42
+  },
+  "n_textes_train": 2159,
+  "n_textes_validation": 540,
+  "n_prompts_validation": 30,
+  "n_classes": 18
+}
