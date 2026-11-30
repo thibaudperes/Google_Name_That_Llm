@@ -1,223 +1,232 @@
-# Name That LLM — reconnaître quel LLM a écrit un texte
+# Name That LLM – Reconnaître quel modèle de langage a écrit un texte
 
-Classification d'auteur sur des textes générés : à partir d'un passage de quelques
-dizaines à quelques centaines de mots, prédire lequel des **18 grands modèles de langage**
-l'a écrit.
+## Contexte
 
-## Le problème
+Posez la même question à 18 modèles de langage (LLM) : aucune réponse ne ressemble tout à
+fait à une autre. Même dans un court paragraphe, chaque modèle laisse des indices dans son
+choix de mots, son ton et la construction de ses phrases.
 
-- **Données** : 2 699 passages étiquetés, écrits par 18 LLM en réponse à 150 prompts
-  (chaque prompt a été posé à chacun des 18 modèles).
-- **Tâche** : classification à 18 classes, sur le texte seul.
-- **Métrique** : la **balanced accuracy**, c'est-à-dire la moyenne des rappels des 18 classes.
-  Le hasard donne 1/18 ≈ 0,056.
+Savoir quel modèle a écrit un texte devient utile. De plus en plus de textes générés
+circulent sur le web et dans les données d'entraînement. Identifier leur origine permet de
+contrôler des données synthétiques, et de repérer un benchmark contaminé par des textes de
+modèles.
 
-Compétition Kaggle : [Name That LLM](https://www.kaggle.com/competitions/name-that-llm)
+Les détecteurs habituels se contentent de séparer un texte de machine d'un texte humain.
+Retrouver le modèle exact est plus difficile : c'est ce qu'on appelle l'attribution
+d'auteur. Chaque laboratoire laisse pourtant une empreinte de style, dans le vocabulaire,
+les tournures et la ponctuation.
+
+Ce projet s'appuie sur la compétition Kaggle
+[Name That LLM](https://www.kaggle.com/competitions/name-that-llm).
+
+## Objectif et évaluation
+
+Pour chaque passage, il faut dire lequel des 18 modèles l'a écrit. On ne dispose que du
+texte.
+
+Les réponses sont notées avec la **balanced accuracy**. Pour chaque modèle, on calcule la
+part de ses textes correctement attribués. Puis on fait la moyenne de ces 18 parts. Chaque
+modèle compte donc autant, qu'il ait beaucoup ou peu de textes dans le test.
+
+Une réponse au hasard donne 1 chance sur 18, soit 0,056.
+
+## Données
+
+### Les passages
+
+Chaque passage est un paragraphe écrit par un LLM, en réponse à un prompt. Les prompts
+couvrent la philosophie, la physique, les mathématiques, la biologie, l'informatique et
+l'écriture créative. Les passages font entre 40 et 250 mots.
+
+Les 18 modèles viennent de six laboratoires :
+
+| Laboratoire | Nombre de modèles |
+|---|---:|
+| OpenAI | 5 |
+| Anthropic | 5 |
+| Google | 4 |
+| ZAI | 2 |
+| Qwen | 1 |
+| Moonshot AI | 1 |
+
+Plusieurs modèles sont des versions voisines d'une même famille, ce qui rend la tâche plus
+difficile.
+
+### Les fichiers
+
+`train.csv` contient **2 699 passages**, écrits pour **150 prompts**. Chaque prompt a reçu
+une réponse de chacun des 18 modèles, à une exception près.
+
+| Colonne | Contenu |
+|---|---|
+| `id` | identifiant du passage |
+| `prompt_id` | identifiant du prompt auquel le passage répond |
+| `text` | le passage |
+| `model` | le modèle qui l'a écrit, parmi les 18 |
+
+`test.csv` contient environ **4 000 passages** à classer, avec seulement les colonnes `id`
+et `text`. Ce jeu est caché : il n'est utilisé que lors d'une soumission sur Kaggle.
+
+### Ce que précise l'énoncé
+
+- **Les prompts du test sont absents de l'entraînement** : le modèle sera jugé sur des
+  sujets qu'il n'a jamais vus.
+- **La longueur des passages varie au hasard**, entre 40 et 250 mots : on ne peut compter
+  ni sur la longueur, ni sur les mots du sujet.
+- **Chaque laboratoire laisse une empreinte de style**, dans le vocabulaire, les tournures
+  et la ponctuation.
+
+Chacun de ces points a une conséquence sur la méthode :
+- les prompts nouveaux imposent de valider sur des prompts jamais vus ;
+- puisque le sujet n'aide pas, le modèle doit apprendre le style ;
+- l'empreinte de ponctuation invite à regarder les textes caractère par caractère.
+
+## Démarche
+
+J'ai choisi de tout faire tourner sur mon ordinateur portable (MacBook Air M1, 8 Go de
+mémoire). Cette contrainte guide plusieurs choix, en particulier la taille du modèle de
+langage utilisé à l'étape 5.
+
+### 1. Une validation sur des prompts jamais vus
+
+Pour mesurer un modèle, je mets de côté une partie des passages d'entraînement. Le modèle
+ne les voit pas, et je mesure son score dessus. C'est la validation.
+
+Le test ne contient que des prompts nouveaux. Je mets donc de côté des prompts entiers :
+30 prompts (540 passages) pour la validation, et 120 prompts (2 159 passages) pour
+l'entraînement. Les 18 réponses à un même prompt sont toutes du même côté. Le découpage est
+fait avec `GroupShuffleSplit`.
+
+Tous les scores de la suite sont mesurés sur ces 540 passages.
+
+### 2. Premier modèle : compter des morceaux de mots
+
+L'énoncé dit que le style se voit dans le vocabulaire et la ponctuation. Je découpe donc
+chaque texte en petites suites de 2 à 4 caractères. Ces suites gardent la ponctuation et la
+typographie : tirets, apostrophes, points-virgules.
+
+Chaque texte devient ensuite une liste de nombres avec la méthode TF-IDF. Une suite de
+caractères compte beaucoup si elle revient souvent dans le texte et rarement dans les autres.
+
+Sur ces nombres, j'entraîne une régression logistique. Pour chaque passage, elle donne une
+probabilité pour chacun des 18 modèles.
+
+Balanced accuracy : 0,2648. C'est près de 5 fois le hasard, avec un modèle très simple.
+
+### 3. Ajouter les mots, puis régler le modèle
+
+J'ajoute une deuxième description du texte : les mots, et les paires de mots qui se suivent.
+Les deux descriptions sont mises côte à côte, devant la même régression logistique.
+
+Balanced accuracy : 0,2963.
+
+Deux réglages restent à choisir : la longueur des suites de caractères, et la force de la
+régularisation (le paramètre `C`, qui règle à quel point le modèle peut coller aux données
+d'entraînement). J'ai essayé 12 combinaisons, et gardé la meilleure.
+
+Balanced accuracy : 0,3148.
+
+### 4. Vérifier que la validation mesure bien le style
+
+J'ai voulu voir ce que donnait un découpage au hasard, où les réponses à un même prompt se
+retrouvent des deux côtés. Je m'attendais à un score trop beau. C'est l'inverse :
+
+| Découpage | Balanced accuracy |
+|---|---:|
+| Par prompt (comme le test) | 0,3148 |
+| Au hasard | 0,1370 |
+
+L'explication tient en trois temps.
+
+- Avec un découpage au hasard, le modèle a déjà vu le sujet de chaque passage de validation.
+  Il le reconnaît à son vocabulaire.
+- Il répond alors l'un des LLM qu'il a vus écrire sur ce sujet.
+- Or chaque LLM n'a écrit qu'un seul texte par prompt. Ces LLM-là sont donc forcément de
+  mauvaises réponses.
+
+Résultat : 83 % des prédictions désignent un modèle qui ne peut pas être le bon. Le modèle
+juge le sujet, pas le style.
+
+Seul le découpage par prompt oblige le modèle à reconnaître une façon d'écrire.
+
+### 5. Deuxième modèle : adapter un modèle de langage
+
+Le premier modèle compte des morceaux de texte, sans rien comprendre aux phrases. J'ai donc
+essayé une approche différente : partir d'un modèle de langage déjà entraîné à lire du
+texte, et l'adapter à ma tâche.
+
+J'utilise distilgpt2, un petit modèle de 82 millions de paramètres, qui tient dans la mémoire
+de mon ordinateur. Je lui ajoute une sortie à 18 réponses, une par LLM.
+
+Réentraîner tous ses paramètres serait lourd. J'utilise la méthode LoRA : le modèle
+d'origine reste figé, et on entraîne seulement de petites matrices ajoutées à ses couches.
+Seuls 0,73 % des paramètres sont entraînés (603 648 sur 82,5 millions).
+
+L'entraînement porte sur les 2 159 passages, pendant 5 passes, et prend environ 24 minutes.
+
+Balanced accuracy : 0,2296. C'est 4 fois le hasard, mais moins bien que le premier modèle.
+Le modèle est petit, et les textes sont coupés à 256 tokens pour tenir en mémoire.
+
+### 6. Combiner les deux modèles
+
+Les deux modèles ne regardent pas la même chose. Le premier compte des caractères et des
+mots, le second lit le texte comme une suite. Ils ne font donc pas les mêmes erreurs.
+
+Je fais une moyenne pondérée de leurs probabilités, et j'essaie plusieurs poids pour le
+modèle LoRA :
+
+| Poids du modèle LoRA | 0 | 0,25 | 0,5 | 0,75 | 1 |
+|---|---:|---:|---:|---:|---:|
+| Balanced accuracy | 0,3148 | **0,3537** | 0,3019 | 0,2556 | 0,2296 |
+
+Avec un poids de 0,25, le mélange fait mieux que chacun des deux modèles seul. Au-delà, le
+score redescend : le modèle LoRA est utile comme second avis, pas comme avis principal.
+
+### 7. Regarder les erreurs
+
+Les erreurs ne sont pas réparties au hasard. La plupart restent à l'intérieur d'une même
+famille : un texte d'un modèle Gemini est attribué à un autre modèle Gemini, un texte GPT à
+un autre GPT.
+
+Les deux modèles reconnaissent donc assez bien le laboratoire. Ils ont beaucoup plus de mal
+à distinguer deux versions d'une même famille.
+
+![Matrice de confusion du premier modèle](figures/confusion_matrix_baseline.png)
+
+![Matrice de confusion du modèle LoRA](figures/confusion_matrix.png)
 
 ## Résultats
 
-Balanced accuracy sur la validation groupée par prompt (540 textes, 30 prompts jamais vus
-à l'entraînement). Source : [`results/metrics.json`](results/metrics.json).
-
-**Résultat principal : 0,3537**, avec le mélange des probabilités de la meilleure baseline
-TF-IDF (caractères + mots) et de distilgpt2 + LoRA, **poids LoRA = 0,25**. Le hasard
-donne 0,056. C'est ce mélange qui produit la soumission.
+Balanced accuracy sur les 540 passages de validation
+([`results/metrics.json`](results/metrics.json)).
 
 | Modèle | Balanced accuracy |
-|---|---|
-| **Mélange retenu : meilleure baseline + LoRA, poids LoRA = 0,25** | **0,3537** |
-| TF-IDF caractères + régression logistique | 0,2648 |
-| TF-IDF caractères + mots, réglages par défaut (C = 1, caractères 2 à 4) | 0,2963 |
-| TF-IDF caractères + mots, meilleurs réglages de la grille (C = 10, caractères 2 à 5) | 0,3148 |
-| distilgpt2 + LoRA (tout le train, 5 epochs) | 0,2296 |
+|---|---:|
+| Hasard (référence) | 0,056 |
+| Caractères + régression logistique | 0,2648 |
+| Caractères + mots | 0,2963 |
+| Caractères + mots, réglés | 0,3148 |
+| distilgpt2 + LoRA | 0,2296 |
+| **Mélange des deux modèles** | **0,3537** |
 
-Score du mélange selon le poids donné à la LoRA (0 = meilleure baseline seule, 1 = LoRA seule) :
+Le mélange attribue correctement 35 % des textes de chaque modèle en moyenne, soit plus de
+6 fois le hasard.
 
-| Poids LoRA | 0 | 0,25 | 0,5 | 0,75 | 1 |
-|---|---|---|---|---|---|
-| Balanced accuracy | 0,3148 | **0,3537** | 0,3019 | 0,2556 | 0,2296 |
+## Le notebook
 
-Le notebook choisit automatiquement le poids qui donne le meilleur score sur cette grille
-(section 9b) : ici 0,25. Seule, la meilleure baseline bat la LoRA sur distilgpt2, mais
-les deux se complètent. Avec un petit poids pour la LoRA, le mélange dépasse chacun
-des deux modèles seuls (+0,039 sur la meilleure baseline). Avec un poids trop grand,
-le score retombe.
-
-### Grille sur la baseline caractères + mots
-
-Balanced accuracy de validation pour chaque combinaison du réglage `C` de la régression
-logistique et de la taille des n-grammes de caractères (les mots restent en 1 à 2) :
-
-| C | caractères (2, 4) | caractères (2, 5) | caractères (3, 5) |
-|---|---|---|---|
-| 0,3 | 0,2519 | 0,2630 | 0,2704 |
-| 1 | 0,2963 | 0,2926 | 0,2926 |
-| 3 | 0,3093 | 0,3130 | 0,3037 |
-| 10 | 0,3074 | **0,3148** | 0,3074 |
-
-Le réglage `C` compte beaucoup plus que la taille des n-grammes : une régularisation
-plus faible (C de 3 à 10) donne les meilleurs scores. La combinaison retenue
-(C = 10, caractères 2 à 5) est choisie sur la validation.
-
-### Matrices de confusion
-
-Meilleure baseline : TF-IDF caractères + mots + régression logistique.
-
-![Matrice de confusion de la baseline](figures/confusion_matrix_baseline.png)
-
-distilgpt2 + LoRA :
-
-![Matrice de confusion de la LoRA](figures/confusion_matrix.png)
-
-Dans les deux cas, les erreurs ne sont pas réparties au hasard : la plupart restent
-**à l'intérieur d'une même famille de modèles**. La baseline forme des blocs nets (les
-modèles Gemini entre eux, les modèles GPT entre eux). La LoRA concentre davantage ses
-réponses : la plupart des textes Gemini vont vers un seul modèle Gemini, la plupart des
-textes GPT vers un seul modèle GPT, et certaines classes ne sont presque jamais prédites.
-Les deux modèles reconnaissent en partie le fournisseur, beaucoup moins la version.
-
-## Méthode
-
-Le notebook [`notebooks/name_that_llm.ipynb`](notebooks/name_that_llm.ipynb) contient tout
-le pipeline, avec une explication avant chaque cellule.
-
-1. **Métrique écrite à la main** : la balanced accuracy, moyenne des rappels par classe,
-   puis vérifiée avec `sklearn.metrics.balanced_accuracy_score`.
-2. **Baselines : TF-IDF + régression logistique** (`make_pipeline`).
-   - TF-IDF sur des n-grammes de **caractères** (2 à 4), pour garder la ponctuation et la
-     typographie (tirets, apostrophes, points-virgules), qui révèlent beaucoup du style
-     d'un modèle ;
-   - TF-IDF **caractères + mots** : les n-grammes de caractères et les mots ou paires de
-     mots (1 à 2) sont concaténés avec une `FeatureUnion`, devant la même régression
-     logistique. Une petite grille (12 combinaisons) règle `C` et la taille des n-grammes
-     de caractères.
-
-   La meilleure des deux sur la validation est gardée pour le mélange et la soumission.
-3. **Fine-tuning LoRA** : `distilgpt2` avec une tête de classification à 18 sorties
-   (`AutoModelForSequenceClassification`), adapté avec LoRA via `peft`
-   (r = 8, alpha = 16, sur les couches d'attention et du feed-forward). Seuls 0,73 % des
-   poids sont entraînés (603 648 sur 82,5 millions). La boucle d'entraînement est écrite
-   en PyTorch (AdamW, lr = 3e-4, lots de 16), sur tout le train (2 159 textes) pendant
-   5 epochs, avec une graine fixée (`torch.manual_seed(42)`).
-4. **Mélange** : moyenne pondérée des probabilités des deux modèles, évaluée pour
-   les poids LoRA 0, 0,25, 0,5, 0,75 et 1. Le meilleur poids est retenu automatiquement
-   (ici 0,25), puis utilisé pour la soumission.
-5. **Analyse** : matrice de confusion, rappel par classe, paires de modèles les plus
-   confondues.
-6. **Soumission** : prédictions sur le test et écriture de `submission.parquet`
-   (colonnes `id`, `model`).
-
-## Validation groupée par prompt
-
-Les 18 textes d'un même prompt traitent du même sujet, et **chaque modèle n'a écrit qu'un
-seul texte par prompt**. Or le test de la compétition ne contient que des prompts
-**absents** de l'entraînement. La validation utilise donc `GroupShuffleSplit` avec
-`groups=prompt_id` : les 18 textes d'un prompt sont soit tous à l'entraînement, soit tous
-en validation (30 prompts en validation, aucun prompt commun aux deux côtés).
-
-Avec un découpage au hasard (`train_test_split` stratifié), les textes d'un même prompt se
-retrouvent des deux côtés, et la mesure est faussée. Sur la meilleure baseline
-(sections 4d et 4e du notebook) :
-
-| Découpage | Balanced accuracy |
-|---|---|
-| Par prompt (comme le test) | 0,3148 |
-| Au hasard | 0,1370 |
-| Au hasard, en éliminant les modèles déjà vus pour ce prompt | 0,6667 |
-
-Le hasard fait ici **baisser** le score, et ce n'est pas un bug. Le TF-IDF apprend le
-vocabulaire du sujet d'un prompt en l'associant aux modèles dont le texte est à
-l'entraînement. En validation, ce sujet pousse donc vers ces modèles-là, qui sont
-justement les mauvaises réponses : 83,0 % des prédictions désignent un modèle dont le
-texte pour ce même prompt est déjà à l'entraînement, donc une réponse impossible.
-À l'inverse, il suffit d'éliminer ces modèles pour atteindre 0,6667. Cette information
-(« qui a déjà répondu à ce prompt ») n'existe pas sur le test.
-
-Dans un sens comme dans l'autre, un découpage au hasard mesure le sujet, pas le style.
-Seul le découpage par prompt reproduit les conditions du test.
+Toute la démarche est détaillée dans
+[`notebooks/name_that_llm.ipynb`](notebooks/name_that_llm.ipynb), avec le code et les
+résultats de chaque étape. Il se lit directement sur GitHub, sans rien installer.
 
 ## Limites
 
-- **Petit modèle** : distilgpt2 (82 millions de paramètres) est très petit pour distinguer
-  18 LLM récents, dont plusieurs versions d'une même famille.
-- **Matériel** : tout a été exécuté sur un MacBook Air M1 avec 8 Go de mémoire (backend `mps`).
-- **Entraînement court** : 5 epochs seulement, avec des textes coupés à 256 tokens.
-  Sur ce Mac, l'entraînement LoRA prend déjà environ 24 minutes. La perte de validation
-  baissait encore à la dernière epoch : l'entraînement n'a pas totalement convergé.
-- **Reproductibilité** : la graine est fixée (`torch.manual_seed(42)`), mais le backend
-  `mps` ne garantit pas des calculs identiques d'une exécution à l'autre.
-- **Une seule coupe de validation** (30 prompts) : les scores ont une incertitude non
-  négligeable. Une validation croisée groupée (`GroupKFold`) serait plus fiable.
-- **Poids du mélange choisi sur la validation** : le poids LoRA de 0,25 est celui qui
-  donne le meilleur score sur la validation qui sert aussi à mesurer ce score. Le
-  résultat principal (0,3537) est donc un peu optimiste. Sur des prompts nouveaux,
-  il faut s'attendre à un score un peu plus bas.
-- De même, les réglages de la grille et la baseline retenue sont choisis sur cette même
-  validation : leurs meilleurs scores sont, eux aussi, un peu optimistes.
-
-## Pistes
-
-- Un modèle plus gros (0,5 à quelques milliards de paramètres) fine-tuné avec LoRA sur
-  GPU (par exemple les GPU de Kaggle), sur tout le train, avec des textes plus longs.
-  La section 11 du notebook liste les changements nécessaires (`target_modules`,
-  `fan_in_fan_out`, chemins, précision `float16`).
-- Une validation croisée groupée à 5 plis, pour des scores plus stables et des
-  prédictions hors-pli utilisables pour un mélange.
-- Des caractéristiques de style explicites (longueur, ponctuation, mise en forme)
-  ajoutées à la baseline.
-
-## Reproduire
-
-**1. L'environnement**
-
-```bash
-conda env create -f environment.yml
-conda activate name-that-llm
-```
-
-**2. Les données** : les télécharger depuis la
-[page de la compétition](https://www.kaggle.com/competitions/name-that-llm/data)
-(après acceptation du règlement), puis placer `train.csv`, `test.csv` et
-`sample_submission.parquet` dans `data/raw/`. Ce dossier est ignoré par git :
-les données de la compétition ne sont pas redistribuées ici.
-
-**3. Le modèle** : le notebook fonctionne hors ligne (`HF_HUB_OFFLINE=1`). Il faut donc
-télécharger `distilgpt2` une fois dans le cache Hugging Face :
-
-```bash
-python -c "from transformers import AutoTokenizer, AutoModelForSequenceClassification as M; AutoTokenizer.from_pretrained('distilgpt2'); M.from_pretrained('distilgpt2')"
-```
-
-**4. L'exécution**
-
-```bash
-jupyter nbconvert --to notebook --execute --inplace \
-  --ExecutePreprocessor.timeout=-1 notebooks/name_that_llm.ipynb
-```
-
-Le notebook régénère les deux figures de `figures/` et `results/metrics.json`. Sur un
-MacBook Air M1 (8 Go), l'exécution complète a pris environ 28 minutes, dont environ
-24 minutes pour l'entraînement LoRA et 2 minutes pour la grille de la baseline.
-
-## Arborescence
-
-```
-name-that-llm/
-├── notebooks/
-│   └── name_that_llm.ipynb     # tout le pipeline, commenté cellule par cellule
-├── figures/
-│   ├── confusion_matrix.png             # matrice de confusion de la LoRA (validation)
-│   └── confusion_matrix_baseline.png    # matrice de confusion de la meilleure baseline
-├── results/
-│   └── metrics.json            # scores de validation et réglages
-├── data/
-│   └── raw/                    # données Kaggle (non versionnées)
-├── environment.yml
-├── LICENSE
-└── README.md
-```
-
-## Licence
-
-Code sous licence [MIT](LICENSE). Les données appartiennent à la compétition Kaggle
-et ne sont pas incluses dans ce dépôt.
+- Le modèle de langage est petit. distilgpt2 est limité pour distinguer 18 LLM récents, dont
+  plusieurs versions d'une même famille. Un modèle plus gros, entraîné sur GPU, ferait
+  probablement mieux.
+- L'entraînement est court. Après 5 passes, l'erreur de validation baissait encore.
+- Je n'ai qu'un seul découpage de validation, sur 30 prompts. Les scores ont une part
+  d'incertitude.
+- Les réglages et le poids du mélange sont choisis sur cette même validation. Le score final
+  est donc un peu optimiste.
+- Les scores sont ceux de ma validation. Les données appartiennent à Kaggle et ne sont pas
+  incluses dans ce dépôt.
